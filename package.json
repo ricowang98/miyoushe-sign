@@ -9,6 +9,7 @@
   "files": [
     "bin",
     "lib",
+    "docs",
     "README.md",
     "LICENSE"
   ],

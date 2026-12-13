@@ -8,6 +8,8 @@
 - 凭证只存在本机 `~/.miyoushe-sign/accounts/*.json`（权限 600）
 - 不做看帖 / 点赞 / 分享——米游社当前不提供这些任务，刷了也没有奖励
 
+> 第一次用、或者要发给朋友：看 [docs/QUICKSTART.md](docs/QUICKSTART.md)，照着抄命令即可。
+
 ## 安装
 
 需要 Node.js ≥ 20.11。
