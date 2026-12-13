@@ -1,0 +1,218 @@
+#!/usr/bin/env node
+/**
+ * mys —— 米游社每日签到（多账号）
+ *
+ *   mys login [别名]        扫码绑定一个账号（别名默认 default）
+ *   mys accounts            列出已保存的账号
+ *   mys status [别名]       查看今天的随机计划与签到状态
+ *   mys sign [--all] [--force] [别名...]  立即签到
+ *   mys tick                定时器入口：只签「到点且今天还没签」的账号
+ *   mys remove <别名>       删除本地账号凭证
+ *   mys schedule [--remove] 安装/移除 macOS 定时任务（08:00–23:00 每小时检查）
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import os from 'node:os'
+import { execFile } from 'node:child_process'
+import QRCode from 'qrcode'
+import {
+  listAliases, loadAccount, removeAccount, saveAccount, validateAlias,
+  HOME, hhmm, localDate, minutesNow, planFor,
+} from '../lib/accounts.mjs'
+import { loginAccount, tickAccount, serverState, refreshAccount } from '../lib/sign.mjs'
+
+const argv = process.argv.slice(2)
+const cmd = argv[0]
+const flags = new Set(argv.filter((a) => a.startsWith('--')))
+const args = argv.slice(1).filter((a) => !a.startsWith('--'))
+
+const log = (...a) => console.log(...a)
+
+function usage() {
+  log(`用法：
+  mys login [别名]                    扫码绑定账号（别名默认 default）
+  mys accounts                        列出账号
+  mys status [别名]                   今天的计划与状态
+  mys sign [--all] [--force] [别名...] 立即签到（--force 忽略时间窗）
+  mys refresh [别名...]               用 stoken 续 cookie（不用扫码）
+  mys tick                            定时器入口（只签到点的账号）
+  mys remove <别名>                   删除账号
+  mys schedule [--remove]             安装/移除每日定时任务
+
+账号数据目录：${HOME}（可用环境变量 MYS_HOME 覆盖）`)
+}
+
+function requireAlias() {
+  const alias = args[0]
+  if (!alias) throw new Error('需要指定账号别名，例如：mys login 小号')
+  return validateAlias(alias)
+}
+
+async function cmdLogin() {
+  const alias = validateAlias(args[0] || 'default')
+  if (listAliases().includes(alias) && !flags.has('--force')) {
+    throw new Error(`账号「${alias}」已存在。换个别名，或加 --force 覆盖。`)
+  }
+  fs.mkdirSync(HOME, { recursive: true, mode: 0o700 })
+  const qrFile = path.join(HOME, `qr-${alias}.png`)
+  const account = await loginAccount(alias, {
+    onQr: async (url, round) => {
+      await QRCode.toFile(qrFile, url, { width: 460, margin: 2 })
+      if (process.platform === 'darwin') execFile('open', [qrFile], () => {})
+      log(round === 1
+        ? `二维码已生成：${qrFile}（已尝试打开）`
+        : `二维码已刷新（第 ${round} 次）`)
+      log('请用「米游社」App 扫码，并在手机上点确认。')
+    },
+  })
+  try { fs.unlinkSync(qrFile) } catch { /* ignore */ }
+  log(`绑定成功：${alias}（uid ${account.uid}）`)
+}
+
+function cmdAccounts() {
+  const aliases = listAliases()
+  if (!aliases.length) return log('还没有账号，先运行：mys login')
+  log('别名\tUID\t\t今天\t\t最近结果')
+  for (const alias of aliases) {
+    const a = loadAccount(alias)
+    const plan = a.plan?.date === localDate() ? a.plan : null
+    const today = plan ? `${plan.done ? '已签' : '待签'} ${hhmm(plan.minute)}` : '待安排'
+    const last = a.last ? `${a.last.ok ? '✓' : '✗'} ${new Date(a.last.at).toLocaleString('zh-CN')}` : '—'
+    log(`${alias}\t${a.uid || '?'}\t\t${today}\t\t${last}`)
+  }
+}
+
+async function cmdStatus() {
+  const aliases = args.length ? args.map(validateAlias) : listAliases()
+  if (!aliases.length) return log('还没有账号，先运行：mys login')
+  for (const alias of aliases) {
+    const a = loadAccount(alias)
+    const plan = planFor(a, undefined, undefined, localDate())
+    let server = null
+    try { server = await serverState(a) } catch (e) { /* 离线也显示计划 */ }
+    const state = server
+      ? `服务端：${server.done ? '已签到' : '未签到'}，连签 ${server.streak} 天，今日 +${server.coins.got}，余额 ${server.coins.total}`
+      : `服务端：查询失败`
+    log(`${alias}（uid ${a.uid || '?'}）计划 ${hhmm(plan.minute)}${plan.done ? '（已完成）' : ''}\n  ${state}`)
+    if (a.last) log(`  最近：${a.last.ok ? '成功' : '失败'} · ${a.last.message}`)
+  }
+}
+
+async function signOne(alias, force) {
+  const r = await tickAccount(alias, { force })
+  if (r.skipped) {
+    log(`${alias}: 跳过（${r.reason}）`)
+    return { alias, skipped: true }
+  }
+  for (const x of r.results) log(`${alias}: ${x.forum} ${x.message}`)
+  if (r.state) log(`${alias}: 今日 +${r.state.coins.got} 币，余额 ${r.state.coins.total}`)
+  return { alias, ok: r.results.every((x) => x.ok) }
+}
+
+async function cmdSign() {
+  const force = flags.has('--force')
+  const all = flags.has('--all') || args.length === 0
+  const aliases = all ? listAliases() : args.map(validateAlias)
+  if (!aliases.length) return log('还没有账号，先运行：mys login')
+  for (const alias of aliases) {
+    try { await signOne(alias, force) } catch (e) { log(`${alias}: 失败（${e.message}）`) }
+    await new Promise((r) => setTimeout(r, 1500 + Math.random() * 2000))
+  }
+}
+
+async function cmdTick() {
+  const aliases = listAliases()
+  if (!aliases.length) return
+  for (const alias of aliases) {
+    try {
+      const r = await tickAccount(alias)
+      if (r.skipped) log(`${alias}: ${r.reason}`)
+      else log(`${alias}: 已签到（${r.results.map((x) => `${x.forum}${x.message}`).join('，')}）`)
+    } catch (e) {
+      log(`${alias}: 失败（${e.message}）`)
+    }
+    await new Promise((r) => setTimeout(r, 1500 + Math.random() * 2000))
+  }
+}
+
+async function cmdRefresh() {
+  const aliases = args.length ? args.map(validateAlias) : listAliases()
+  if (!aliases.length) return log('还没有账号，先运行：mys login')
+  for (const alias of aliases) {
+    try {
+      await refreshAccount(alias)
+      log(`${alias}: 换票成功`)
+    } catch (e) {
+      log(`${alias}: 换票失败（${e.message}）—— 如果 stoken 也失效了，用 mys login ${alias} --force 重新扫码`)
+    }
+  }
+}
+
+function cmdRemove() {
+  const alias = requireAlias()
+  removeAccount(alias)
+  log(`已删除账号：${alias}`)
+}
+
+function cmdSchedule() {
+  if (process.platform !== 'darwin') throw new Error('schedule 目前只支持 macOS')
+  const label = 'com.miyoushe.sign'
+  const plistPath = path.join(os.homedir(), 'Library', 'LaunchAgents', `${label}.plist`)
+  if (flags.has('--remove')) {
+    execFile('launchctl', ['bootout', `gui/${process.getuid()}`], () => {})
+    try { fs.unlinkSync(plistPath) } catch { /* ignore */ }
+    log('定时任务已移除')
+    return
+  }
+  const node = process.execPath
+  const script = new URL(import.meta.url).pathname
+  const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
+  const hours = Array.from({ length: 16 }, (_, i) => i + 8)
+  const plist = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>${label}</string>
+  <key>ProgramArguments</key>
+  <array><string>${esc(node)}</string><string>${esc(script)}</string><string>tick</string></array>
+  <key>StartCalendarInterval</key>
+  <array>
+${hours.map((h) => `    <dict><key>Hour</key><integer>${h}</integer><key>Minute</key><integer>0</integer></dict>`).join('\n')}
+  </array>
+  <key>StandardOutPath</key><string>${esc(path.join(HOME, 'tick.log'))}</string>
+  <key>StandardErrorPath</key><string>${esc(path.join(HOME, 'tick.err.log'))}</string>
+  <key>RunAtLoad</key><false/>
+</dict>
+</plist>
+`
+  fs.mkdirSync(path.dirname(plistPath), { recursive: true })
+  fs.writeFileSync(plistPath, plist)
+  execFile('launchctl', ['bootout', `gui/${process.getuid()}`, plistPath], () => {
+    execFile('launchctl', ['bootstrap', `gui/${process.getuid()}`, plistPath], (err, _o, stderr) => {
+      if (err) log(`加载定时任务失败：${stderr || err.message}`)
+      else log('定时任务已安装：每天 08:00–23:00 每小时检查一次（到点才签）')
+    })
+  })
+}
+
+async function main() {
+  switch (cmd) {
+    case 'login': return cmdLogin()
+    case 'accounts': return cmdAccounts()
+    case 'status': return cmdStatus()
+    case 'sign': return cmdSign()
+    case 'tick': return cmdTick()
+    case 'refresh': return cmdRefresh()
+    case 'remove': return cmdRemove()
+    case 'schedule': return cmdSchedule()
+    case undefined:
+    case 'help':
+    case '--help': return usage()
+    default: throw new Error(`未知命令：${cmd}\n运行 mys --help 查看用法`)
+  }
+}
+
+main().catch((e) => {
+  console.error(e.message || e)
+  process.exit(1)
+})

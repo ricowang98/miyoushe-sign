@@ -1,0 +1,12 @@
+{
+  "name": "miyoushe-sign",
+  "version": "0.1.0",
+  "description": "米游社每日签到 CLI：多账号、随机时间、macOS 定时，只签到不刷量",
+  "type": "module",
+  "bin": { "mys": "bin/mys.mjs" },
+  "files": ["bin", "lib", "README.md", "LICENSE"],
+  "engines": { "node": ">=20.11" },
+  "dependencies": { "qrcode": "^1.5.4" },
+  "license": "MIT",
+  "keywords": ["miyoushe", "米游社", "checkin", "签到", "cli"]
+}

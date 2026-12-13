@@ -1,0 +1,105 @@
+# miyoushe-sign
+
+米游社（miHoYo BBS）每日签到命令行工具。**多账号**、**每天随机时间**、只签「原神」和「大别野」两个讨论区。
+
+- 只走 App 扫码登录：不接触密码、不读浏览器 Cookie
+- 多账号：一个别名一个账号，扫码绑定，互不影响
+- 每天在 08:00–23:00 之间随机挑时间点，避免固定时刻
+- 凭证只存在本机 `~/.miyoushe-sign/accounts/*.json`（权限 600）
+- 不做看帖 / 点赞 / 分享——米游社当前不提供这些任务，刷了也没有奖励
+
+## 安装
+
+需要 Node.js ≥ 20.11。
+
+```bash
+# 从源码目录安装（本地开发/分享给朋友）
+git clone <repo> && cd miyoushe-sign
+npm install
+npm link          # 之后全局可用 mys
+
+# 或发布到 npm 后
+npm install -g miyoushe-sign
+```
+
+## 快速开始
+
+```bash
+mys login                 # 绑定第一个账号（别名默认 default）
+mys login 小号            # 再绑一个账号，别名自定义
+mys accounts              # 看所有账号
+mys status                # 看今天的随机计划与服务端状态
+mys sign --all            # 立即给所有账号签一次（已签的会跳过）
+mys tick                  # 定时器入口：只签「到点且今天没签」的账号
+```
+
+扫码时会生成二维码图片并自动打开，用「米游社」App 扫码并在手机上确认；二维码约 1 分钟过期，脚本会自动刷新，最多等 10 分钟。
+
+## 多账号
+
+每个账号独立保存：
+
+```
+~/.miyoushe-sign/accounts/main.json
+~/.miyoushe-sign/accounts/小号.json
+```
+
+每个账号有自己的随机时间点、连签状态和最近一次执行结果。`mys sign 小号` 可只操作某一个。
+
+删除某个账号：
+
+```bash
+mys remove 小号
+```
+
+## 随机时间怎么来的
+
+- 每个账号每天第一次被 `mys tick` 检查时，在 08:00–23:00 之间抽一个分钟数，存进该账号的 `plan`
+- 当天再次检查：未到点直接退出；到点且没签才签
+- 签之前会先问服务端是否已签，避免重复签
+
+所以实际签到时刻 = 抽中的时间点之后最近的一次定时检查。
+
+## 定时（macOS）
+
+```bash
+mys schedule          # 安装 launchd 任务：08:00–23:00 每小时检查一次
+mys schedule --remove # 移除
+```
+
+日志：`~/.miyoushe-sign/tick.log`。
+
+Linux 可以把 `mys tick` 交给 cron，例如 `0 8-23 * * * mys tick`。
+
+## 凭证维护
+
+- `stoken` 是长期凭证；`cookie_token` 约 1–2 个月过期
+- Cookie 过期后：`mys refresh`（或 `mys refresh 小号`）用 stoken 重新换票，不用扫码
+- stoken 也失效时：`mys login <别名> --force` 重新扫码（旧凭证会被覆盖）
+
+## 环境变量
+
+| 变量 | 作用 | 默认 |
+|---|---|---|
+| `MYS_HOME` | 数据目录 | `~/.miyoushe-sign` |
+
+## 风险与边界
+
+- 这是违反米游社用户协议的自动化，存在风控/封号概率；签到类行为风险相对最低，但不保证安全。请自行判断是否使用。
+- 触发图形验证码（retcode 1034）时会记录失败，脚本不破解验证码。
+- 米游社的每日任务表会变：本工具只做签到；如果哪天官方恢复点赞/分享任务，需要另行扩展。
+- salt / 客户端版本与米游社 App 版本绑定，官方更新后可能需要同步更新 `lib/crypto.mjs` 与 `lib/api.mjs` 里的常量。
+
+## 结构
+
+```
+bin/mys.mjs      命令行入口（login / accounts / status / sign / tick / refresh / remove / schedule）
+lib/api.mjs      passport 与 BBS 接口封装
+lib/crypto.mjs   DS 签名
+lib/accounts.mjs 账号存储与随机计划
+lib/sign.mjs     签到与换票逻辑
+```
+
+## License
+
+MIT
