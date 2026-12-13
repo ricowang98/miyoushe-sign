@@ -13,6 +13,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
+import crypto from 'node:crypto'
 import { execFile } from 'node:child_process'
 import QRCode from 'qrcode'
 import {
@@ -20,6 +21,7 @@ import {
   HOME, hhmm, localDate, minutesNow, planFor,
 } from '../lib/accounts.mjs'
 import { loginAccount, tickAccount, serverState, refreshAccount } from '../lib/sign.mjs'
+import { startServer } from '../lib/server.mjs'
 
 const argv = process.argv.slice(2)
 const cmd = argv[0]
@@ -37,6 +39,7 @@ function usage() {
   mys refresh [别名...]               用 stoken 续 cookie（不用扫码）
   mys tick                            定时器入口（只签到点的账号）
   mys remove <别名>                   删除账号
+  mys serve [--port=7799] [--lan]     启动本机网页控制台（默认只监听 127.0.0.1）
   mys schedule [--remove]             安装/移除每日定时任务
 
 账号数据目录：${HOME}（可用环境变量 MYS_HOME 覆盖）`)
@@ -154,6 +157,32 @@ function cmdRemove() {
   log(`已删除账号：${alias}`)
 }
 
+async function cmdServe() {
+  const portFlag = argv.find((a) => a.startsWith('--port='))
+  const port = portFlag ? Number(portFlag.split('=')[1]) : 7799
+  const lan = flags.has('--lan')
+  const token = crypto.randomBytes(16).toString('hex')
+  const host = lan ? '0.0.0.0' : '127.0.0.1'
+
+  await startServer({ token, port, host, log: log })
+  log('')
+  log(`本机打开：http://127.0.0.1:${port}/?token=${token}`)
+  if (lan) {
+    const nets = os.networkInterfaces()
+    for (const name of Object.keys(nets)) {
+      for (const n of nets[name] || []) {
+        if (n.family === 'IPv4' && !n.internal) log(`局域网：http://${n.address}:${port}/?token=${token}`)
+      }
+    }
+    log('注意：--lan 会把控制台暴露到局域网，令牌等同于密码，用完请 Ctrl+C 关闭。')
+  }
+  if (flags.has('--open') && process.platform === 'darwin') {
+    execFile('open', [`http://127.0.0.1:${port}/?token=${token}`], () => {})
+  }
+  log('按 Ctrl+C 退出。')
+  await new Promise(() => {})
+}
+
 function cmdSchedule() {
   if (process.platform !== 'darwin') throw new Error('schedule 目前只支持 macOS')
   const label = 'com.miyoushe.sign'
@@ -204,6 +233,7 @@ async function main() {
     case 'tick': return cmdTick()
     case 'refresh': return cmdRefresh()
     case 'remove': return cmdRemove()
+    case 'serve': return cmdServe()
     case 'schedule': return cmdSchedule()
     case undefined:
     case 'help':
