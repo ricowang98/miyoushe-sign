@@ -164,20 +164,29 @@ async function cmdServe() {
   const token = crypto.randomBytes(16).toString('hex')
   const host = lan ? '0.0.0.0' : '127.0.0.1'
 
-  await startServer({ token, port, host, log: log })
+  let started = null
+  for (let i = 0; i < 10 && !started; i += 1) {
+    try {
+      started = await startServer({ token, port: port + i, host })
+    } catch (e) {
+      if (e.code !== 'EADDRINUSE' || portFlag) throw e
+    }
+  }
+  if (!started) throw new Error(`端口 ${port} 起 10 个都被占用`)
+  const actual = started.port
   log('')
-  log(`本机打开：http://127.0.0.1:${port}/?token=${token}`)
+  log(`本机打开：http://127.0.0.1:${actual}/?token=${token}`)
   if (lan) {
     const nets = os.networkInterfaces()
     for (const name of Object.keys(nets)) {
       for (const n of nets[name] || []) {
-        if (n.family === 'IPv4' && !n.internal) log(`局域网：http://${n.address}:${port}/?token=${token}`)
+        if (n.family === 'IPv4' && !n.internal) log(`局域网：http://${n.address}:${actual}/?token=${token}`)
       }
     }
     log('注意：--lan 会把控制台暴露到局域网，令牌等同于密码，用完请 Ctrl+C 关闭。')
   }
   if (flags.has('--open') && process.platform === 'darwin') {
-    execFile('open', [`http://127.0.0.1:${port}/?token=${token}`], () => {})
+    execFile('open', [`http://127.0.0.1:${actual}/?token=${token}`], () => {})
   }
   log('按 Ctrl+C 退出。')
   await new Promise(() => {})
