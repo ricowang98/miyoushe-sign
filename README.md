@@ -14,7 +14,7 @@
 
 ```bash
 # 从源码目录安装（本地开发/分享给朋友）
-git clone <repo> && cd miyoushe-sign
+git clone https://github.com/ricowang98/miyoushe-sign.git && cd miyoushe-sign
 npm install
 npm link          # 之后全局可用 mys
 
