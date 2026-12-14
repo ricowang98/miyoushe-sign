@@ -244,6 +244,8 @@ function cmdSchedule() {
   const script = new URL(import.meta.url).pathname
   const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
   const hours = Array.from({ length: 16 }, (_, i) => i + 8)
+  // 23 点后多补几个检查点：给「23:00 定时唤醒」留出缓冲，防止刚好错过整点
+  const slots = hours.map((h) => ({ h, m: 0 })).concat([5, 10, 20].map((m) => ({ h: 23, m })))
   const plist = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -253,7 +255,7 @@ function cmdSchedule() {
   <array><string>${esc(node)}</string><string>${esc(script)}</string><string>tick</string></array>
   <key>StartCalendarInterval</key>
   <array>
-${hours.map((h) => `    <dict><key>Hour</key><integer>${h}</integer><key>Minute</key><integer>0</integer></dict>`).join('\n')}
+${slots.map(({ h, m }) => `    <dict><key>Hour</key><integer>${h}</integer><key>Minute</key><integer>${m}</integer></dict>`).join('\n')}
   </array>
   <key>StandardOutPath</key><string>${esc(path.join(HOME, 'tick.log'))}</string>
   <key>StandardErrorPath</key><string>${esc(path.join(HOME, 'tick.err.log'))}</string>

@@ -107,6 +107,24 @@ mys schedule --remove # 移除
 
 Linux 可以把 `mys tick` 交给 cron，例如 `0 8-23 * * * mys tick`。
 
+## 电脑睡眠/离线时：定时唤醒
+
+launchd 只在 Mac 醒着时才会跑定时任务。如果不想换设备、又不想一直开着，可以让 Mac 每天固定唤醒一次：
+
+```bash
+sudo pmset repeat wakeorpoweron MTWRFSU 23:00:00
+```
+
+- 每天 23:00 唤醒后，launchd 会把当天错过的 `mys tick` 补跑一次；
+- 随机计划最晚是 22:59，所以这时一定已经到点、且当天还没签；
+- 需要 Mac 处于登录状态、接着电源（关机就不行，只能缓解）；
+- 取消：`sudo pmset repeat cancel`
+
+`mys schedule` 除了 08:00–23:00 的整点，还在 23:05 / 23:10 / 23:20 多加了三次检查，给唤醒留缓冲。
+
+> GitHub Actions 的云端定时**不可用**：换票接口（passport-api）能通，但签到用的 `bbs-api.miyoushe.com`
+> 从 GitHub 的海外 runner 连接超时，签不了。试过之后已把 workflow 和仓库里的 secret 删掉。
+
 ## 凭证维护
 
 - `stoken` 是长期凭证；`cookie_token` 约 1–2 个月过期
