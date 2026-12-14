@@ -22,6 +22,7 @@ import {
 } from '../lib/accounts.mjs'
 import { loginAccount, tickAccount, serverState, refreshAccount } from '../lib/sign.mjs'
 import { startServer } from '../lib/server.mjs'
+import { searchCoinEvents } from '../lib/events.mjs'
 
 const argv = process.argv.slice(2)
 const cmd = argv[0]
@@ -37,6 +38,7 @@ function usage() {
   mys status [别名]                   今天的计划与状态
   mys sign [--all] [--force] [别名...] 立即签到（--force 忽略时间窗）
   mys refresh [别名...]               用 stoken 续 cookie（不用扫码）
+  mys events [关键词] [--official]    检索米游币活动帖子（默认关键词：米游币活动）
   mys tick                            定时器入口（只签到点的账号）
   mys note <别名> <备注>              给账号改备注
   mys remove <别名>                   删除账号
@@ -180,6 +182,20 @@ async function cmdImportBundle() {
   log(`已导入 ${n} 个账号：${Object.keys(bundle).join(', ')}`)
 }
 
+async function cmdEvents() {
+  const aliases = listAliases()
+  if (!aliases.length) throw new Error('还没有账号，先运行：mys login')
+  const q = args.join(' ').trim() || '米游币活动'
+  const officialOnly = flags.has('--official')
+  const items = await searchCoinEvents(loadAccount(aliases[0]), { q, officialOnly })
+  log(`搜索「${q}」${officialOnly ? '（只看官方）' : ''}：${items.length} 条`)
+  for (const it of items) {
+    log(`- ${it.isOfficial ? '[官方] ' : ''}${it.title}`)
+    log(`    ${it.forum} · ${it.date} · 回复 ${it.replies}`)
+    log(`    ${it.url}`)
+  }
+}
+
 function cmdNote() {
   const alias = requireAlias()
   const note = args.slice(1).join(' ').trim()
@@ -280,6 +296,7 @@ async function main() {
     case 'sign': return cmdSign()
     case 'tick': return cmdTick()
     case 'refresh': return cmdRefresh()
+    case 'events': return cmdEvents()
     case 'note': return cmdNote()
     case 'export': return cmdExport()
     case 'import-bundle': return cmdImportBundle()
