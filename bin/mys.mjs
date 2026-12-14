@@ -42,6 +42,8 @@ function usage() {
   mys remove <别名>                   删除账号
   mys serve [--port=7799] [--lan]     启动本机网页控制台（默认只监听 127.0.0.1）
   mys schedule [--remove]             安装/移除每日定时任务
+  mys export                          导出账号凭证（base64，用于 GitHub Actions Secret）
+  mys import-bundle                   从 stdin 导入 mys export 的内容
 
 账号数据目录：${HOME}（可用环境变量 MYS_HOME 覆盖）`)
 }
@@ -152,6 +154,32 @@ async function cmdRefresh() {
   }
 }
 
+async function cmdExport() {
+  const aliases = listAliases()
+  if (!aliases.length) throw new Error('还没有账号')
+  const bundle = {}
+  for (const alias of aliases) bundle[alias] = loadAccount(alias)
+  process.stderr.write(`导出 ${aliases.length} 个账号的凭证到 stdout（base64）。\n`)
+  process.stderr.write('这段内容等同于账号登录状态，只能放进 GitHub Secrets，不要发给任何人。\n')
+  process.stdout.write(Buffer.from(JSON.stringify(bundle), 'utf8').toString('base64') + '\n')
+}
+
+async function cmdImportBundle() {
+  const chunks = []
+  for await (const c of process.stdin) chunks.push(c)
+  const text = Buffer.concat(chunks).toString('utf8').trim()
+  if (!text) throw new Error('stdin 为空：应传入 mys export 的输出')
+  const bundle = JSON.parse(Buffer.from(text, 'base64').toString('utf8'))
+  let n = 0
+  for (const [alias, acct] of Object.entries(bundle)) {
+    if (!acct || typeof acct !== 'object' || !acct.stoken) continue
+    acct.alias = alias
+    saveAccount(acct)
+    n += 1
+  }
+  log(`已导入 ${n} 个账号：${Object.keys(bundle).join(', ')}`)
+}
+
 function cmdNote() {
   const alias = requireAlias()
   const note = args.slice(1).join(' ').trim()
@@ -252,6 +280,8 @@ async function main() {
     case 'tick': return cmdTick()
     case 'refresh': return cmdRefresh()
     case 'note': return cmdNote()
+    case 'export': return cmdExport()
+    case 'import-bundle': return cmdImportBundle()
     case 'remove': return cmdRemove()
     case 'serve': return cmdServe()
     case 'schedule': return cmdSchedule()
