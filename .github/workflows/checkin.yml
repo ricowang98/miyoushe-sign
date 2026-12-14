@@ -41,6 +41,13 @@ jobs:
           echo "随机等待 ${MIN} 分钟"
           sleep $((MIN * 60))
 
+      - name: 网络自检
+        run: |
+          for h in bbs-api.miyoushe.com passport-api.mihoyo.com api-takumi.mihoyo.com; do
+            echo "== $h"
+            curl -sS -m 15 -o /dev/null -w "http=%{http_code} time=%{time_total}\n" "https://$h/" || echo "curl failed: $?"
+          done
+
       - name: 换票并签到
         run: |
           node bin/mys.mjs refresh || true
