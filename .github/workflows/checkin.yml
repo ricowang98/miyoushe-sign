@@ -43,10 +43,12 @@ jobs:
 
       - name: 网络自检
         run: |
-          for h in bbs-api.miyoushe.com passport-api.mihoyo.com api-takumi.mihoyo.com; do
-            echo "== $h"
-            curl -sS -m 15 -o /dev/null -w "http=%{http_code} time=%{time_total}\n" "https://$h/" || echo "curl failed: $?"
-          done
+          echo "== IPv4"
+          curl -4 -sS -m 15 -o /dev/null -w "http=%{http_code} time=%{time_total}\n" "https://bbs-api.miyoushe.com/" || echo "v4 failed: $?"
+          echo "== IPv6"
+          curl -6 -sS -m 15 -o /dev/null -w "http=%{http_code} time=%{time_total}\n" "https://bbs-api.miyoushe.com/" || echo "v6 failed: $?"
+          echo "== DNS"
+          getent ahosts bbs-api.miyoushe.com || true
 
       - name: 换票并签到
         run: |
