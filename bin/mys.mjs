@@ -38,6 +38,7 @@ function usage() {
   mys sign [--all] [--force] [别名...] 立即签到（--force 忽略时间窗）
   mys refresh [别名...]               用 stoken 续 cookie（不用扫码）
   mys tick                            定时器入口（只签到点的账号）
+  mys note <别名> <备注>              给账号改备注
   mys remove <别名>                   删除账号
   mys serve [--port=7799] [--lan]     启动本机网页控制台（默认只监听 127.0.0.1）
   mys schedule [--remove]             安装/移除每日定时任务
@@ -75,13 +76,13 @@ async function cmdLogin() {
 function cmdAccounts() {
   const aliases = listAliases()
   if (!aliases.length) return log('还没有账号，先运行：mys login')
-  log('别名\tUID\t\t今天\t\t最近结果')
+  log('别名\t备注\tUID\t\t今天\t\t最近结果')
   for (const alias of aliases) {
     const a = loadAccount(alias)
     const plan = a.plan?.date === localDate() ? a.plan : null
     const today = plan ? `${plan.done ? '已签' : '待签'} ${hhmm(plan.minute)}` : '待安排'
     const last = a.last ? `${a.last.ok ? '✓' : '✗'} ${new Date(a.last.at).toLocaleString('zh-CN')}` : '—'
-    log(`${alias}\t${a.uid || '?'}\t\t${today}\t\t${last}`)
+    log(`${alias}\t${a.note || ''}\t${a.uid || '?'}\t\t${today}\t\t${last}`)
   }
 }
 
@@ -149,6 +150,15 @@ async function cmdRefresh() {
       log(`${alias}: 换票失败（${e.message}）—— 如果 stoken 也失效了，用 mys login ${alias} --force 重新扫码`)
     }
   }
+}
+
+function cmdNote() {
+  const alias = requireAlias()
+  const note = args.slice(1).join(' ').trim()
+  const a = loadAccount(alias)
+  a.note = note.slice(0, 60)
+  saveAccount(a)
+  log(note ? `${alias} 的备注已改为：${a.note}` : `已清除 ${alias} 的备注`)
 }
 
 function cmdRemove() {
@@ -241,6 +251,7 @@ async function main() {
     case 'sign': return cmdSign()
     case 'tick': return cmdTick()
     case 'refresh': return cmdRefresh()
+    case 'note': return cmdNote()
     case 'remove': return cmdRemove()
     case 'serve': return cmdServe()
     case 'schedule': return cmdSchedule()
