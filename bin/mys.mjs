@@ -268,8 +268,10 @@ function cmdSchedule() {
   const label = 'com.miyoushe.sign'
   const plistPath = path.join(os.homedir(), 'Library', 'LaunchAgents', `${label}.plist`)
   if (flags.has('--remove')) {
-    execFile('launchctl', ['bootout', `gui/${process.getuid()}`], () => {})
-    try { fs.unlinkSync(plistPath) } catch { /* ignore */ }
+    // 注意：bootout 必须带 plist 目标，否则会把整个 GUI 会话域都踢掉
+    execFile('launchctl', ['bootout', `gui/${process.getuid()}`, plistPath], () => {
+      try { fs.unlinkSync(plistPath) } catch { /* ignore */ }
+    })
     log('定时任务已移除')
     return
   }
