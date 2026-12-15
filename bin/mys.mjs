@@ -23,6 +23,7 @@ import {
 import { loginAccount, tickAccount, serverState, refreshAccount } from '../lib/sign.mjs'
 import { startServer } from '../lib/server.mjs'
 import { searchCoinEvents } from '../lib/events.mjs'
+import { exchangeNews } from '../lib/shop.mjs'
 
 const argv = process.argv.slice(2)
 const cmd = argv[0]
@@ -39,6 +40,7 @@ function usage() {
   mys sign [--all] [--force] [别名...] 立即签到（--force 忽略时间窗）
   mys refresh [别名...]               用 stoken 续 cookie（不用扫码）
   mys events [关键词] [--official]    检索米游币活动帖子（默认关键词：米游币活动）
+  mys exchange [--in-stock]          米游币兑换中心 · 实物周边资讯（价格/库存/补货时间）
   mys tick                            定时器入口（只签到点的账号）
   mys note <别名> <备注>              给账号改备注
   mys remove <别名>                   删除账号
@@ -196,6 +198,18 @@ async function cmdEvents() {
   }
 }
 
+async function cmdExchange() {
+  const aliases = listAliases()
+  if (!aliases.length) throw new Error('还没有账号，先运行：mys login')
+  const r = await exchangeNews(loadAccount(aliases[0]), { inStockOnly: flags.has('--in-stock') })
+  const fmt = (t) => t ? new Date(t * 1000).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—'
+  log(`米游币兑换中心 · 周边（${r.items.length} 件）`)
+  for (const it of r.items) {
+    const state = it.stock > 0 ? `有货 ${it.stock}` : (it.nextTime ? `缺货 · 下次补货 ${fmt(it.nextTime)}` : '缺货')
+    log(`- ${it.name} | ${it.price} 币 | ${state}${it.limit ? ` | 限兑 ${it.limit}` : ''}`)
+  }
+}
+
 function cmdNote() {
   const alias = requireAlias()
   const note = args.slice(1).join(' ').trim()
@@ -297,6 +311,7 @@ async function main() {
     case 'tick': return cmdTick()
     case 'refresh': return cmdRefresh()
     case 'events': return cmdEvents()
+    case 'exchange': return cmdExchange()
     case 'note': return cmdNote()
     case 'export': return cmdExport()
     case 'import-bundle': return cmdImportBundle()
