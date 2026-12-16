@@ -53,6 +53,7 @@ function usage() {
   mys note <别名> <备注>              给账号改备注
   mys remove <别名>                   删除账号
   mys serve [--port=7799] [--lan]     启动本机网页控制台（默认只监听 127.0.0.1）
+                        [--shared]    启动共享版：0.0.0.0 + 多用户隔离（朋友各看各的）
   mys schedule [--remove]             安装/移除每日定时任务
   mys export                          导出账号凭证（base64，用于 GitHub Actions Secret）
   mys import-bundle                   从 stdin 导入 mys export 的内容
@@ -313,13 +314,25 @@ async function cmdServe() {
   const portFlag = argv.find((a) => a.startsWith('--port='))
   const port = portFlag ? Number(portFlag.split('=')[1]) : 7799
   const lan = flags.has('--lan')
+  const shared = flags.has('--shared')
   const token = crypto.randomBytes(16).toString('hex')
-  const host = lan ? '0.0.0.0' : '127.0.0.1'
+  // owner 密钥持久化：重启后不变（否则每次重启管理入口链接就变了）
+  let ownerSecret = ''
+  if (shared) {
+    const secretFile = path.join(HOME, 'owner-secret')
+    try { ownerSecret = fs.existsSync(secretFile) ? fs.readFileSync(secretFile, 'utf8').trim() : '' } catch { ownerSecret = '' }
+    if (!ownerSecret) {
+      ownerSecret = crypto.randomBytes(16).toString('hex')
+      fs.writeFileSync(secretFile, ownerSecret, { mode: 0o600 })
+      try { fs.chmodSync(secretFile, 0o600) } catch { /* ignore */ }
+    }
+  }
+  const host = shared || lan ? '0.0.0.0' : '127.0.0.1'
 
   let started = null
   for (let i = 0; i < 10 && !started; i += 1) {
     try {
-      started = await startServer({ token, port: port + i, host })
+      started = await startServer({ token, port: port + i, host, shared, ownerSecret })
     } catch (e) {
       if (e.code !== 'EADDRINUSE' || portFlag) throw e
     }
@@ -327,18 +340,26 @@ async function cmdServe() {
   if (!started) throw new Error(`端口 ${port} 起 10 个都被占用`)
   const actual = started.port
   log('')
-  log(`本机打开：http://127.0.0.1:${actual}/?token=${token}`)
-  if (lan) {
-    const nets = os.networkInterfaces()
-    for (const name of Object.keys(nets)) {
-      for (const n of nets[name] || []) {
-        if (n.family === 'IPv4' && !n.internal) log(`局域网：http://${n.address}:${actual}/?token=${token}`)
+  if (shared) {
+    log(`分享链接（朋友用，各自绑定自己的号）：http://<你的公网IP>:${actual}/`)
+    log(`你自己的管理入口：http://<你的公网IP>:${actual}/?owner=${ownerSecret}`)
+    log(`本机 owner 入口：http://127.0.0.1:${actual}/?owner=${ownerSecret}`)
+    log('注意：共享版不需要 token，任何人打开分享链接都能注册；owner 密钥只有你能进自己的账号。')
+    log('记得在阿里云安全组里放行这个端口。')
+  } else {
+    log(`本机打开：http://127.0.0.1:${actual}/?token=${token}`)
+    if (lan) {
+      const nets = os.networkInterfaces()
+      for (const name of Object.keys(nets)) {
+        for (const n of nets[name] || []) {
+          if (n.family === 'IPv4' && !n.internal) log(`局域网：http://${n.address}:${actual}/?token=${token}`)
+        }
       }
+      log('注意：--lan 会把控制台暴露到局域网，令牌等同于密码，用完请 Ctrl+C 关闭。')
     }
-    log('注意：--lan 会把控制台暴露到局域网，令牌等同于密码，用完请 Ctrl+C 关闭。')
   }
   if (flags.has('--open') && process.platform === 'darwin') {
-    execFile('open', [`http://127.0.0.1:${actual}/?token=${token}`], () => {})
+    execFile('open', [`http://127.0.0.1:${actual}/${shared ? `?owner=${ownerSecret}` : `?token=${token}`}`], () => {})
   }
   log('按 Ctrl+C 退出。')
   await new Promise(() => {})
