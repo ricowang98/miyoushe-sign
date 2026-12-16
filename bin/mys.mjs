@@ -9,6 +9,8 @@
  *   mys tick                定时器入口：只签「到点且今天还没签」的账号
  *   mys remove <别名>       删除本地账号凭证
  *   mys schedule [--remove] 安装/移除 macOS 定时任务（08:00–23:00 每小时检查）
+  mys forums [别名]        查看某账号每天签到哪些板块
+  mys forums set [别名] <板块...>  设置每天签到的板块
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -24,6 +26,7 @@ import { loginAccount, tickAccount, serverState, refreshAccount } from '../lib/s
 import { startServer } from '../lib/server.mjs'
 import { searchCoinEvents } from '../lib/events.mjs'
 import { exchangeNews } from '../lib/shop.mjs'
+import { FORUM_LIST, DEFAULT_SIGN_FORUMS, forumName } from '../lib/crypto.mjs'
 
 const argv = process.argv.slice(2)
 const cmd = argv[0]
@@ -213,6 +216,41 @@ async function cmdExchange() {
   }
 }
 
+function resolveForum(value) {
+  const v = String(value).trim()
+  const byId = FORUM_LIST.find((f) => f.id === v)
+  if (byId) return byId.id
+  const byName = FORUM_LIST.find((f) => f.name === v || f.name.includes(v))
+  if (byName) return byName.id
+  throw new Error(`无法识别的板块：${value}（用编号或名字，如 1 / 崩坏3）`)
+}
+
+function cmdForums() {
+  const aliases = listAliases()
+  if (!aliases.length) throw new Error('还没有账号，先运行：mys login')
+  if (args[0] === 'set') {
+    const rest = args.slice(1)
+    let alias = aliases[0]
+    let items = rest
+    if (rest.length && aliases.includes(rest[0])) { alias = rest[0]; items = rest.slice(1) }
+    if (!items.length) throw new Error('请给出要签到的板块，例如：mys forums set 原神 大别野 崩坏3')
+    const account = loadAccount(alias)
+    account.signForums = items.map(resolveForum)
+    saveAccount(account)
+    log(`${alias} 每天签到板块：${account.signForums.map(forumName).join('、')}`)
+    return
+  }
+  const alias = args[0] && aliases.includes(args[0]) ? args[0] : aliases[0]
+  const account = loadAccount(alias)
+  const sel = new Set((account.signForums || DEFAULT_SIGN_FORUMS).map(String))
+  log(`${alias} 的签到板块（✓ = 每天签到）：`)
+  for (const f of FORUM_LIST) {
+    log(`  ${sel.has(f.id) ? '✓' : ' '}  ${f.id}  ${f.name}`)
+  }
+  log('')
+  log(`修改：mys forums set ${alias} 原神 大别野 崩坏3`)
+}
+
 function cmdNote() {
   const alias = requireAlias()
   const note = args.slice(1).join(' ').trim()
@@ -315,6 +353,7 @@ async function main() {
     case 'sign': return cmdSign()
     case 'tick': return cmdTick()
     case 'refresh': return cmdRefresh()
+    case 'forums': return cmdForums()
     case 'events': return cmdEvents()
     case 'exchange': return cmdExchange()
     case 'note': return cmdNote()
