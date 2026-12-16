@@ -59,7 +59,8 @@ ln -sf "$APP_DIR/bin/mys.mjs" /usr/local/bin/mys
 chmod +x /usr/local/bin/mys
 mkdir -p "$APP_DIR/logs"
 CRON_LINE="0 8-23 * * * /usr/local/bin/node $APP_DIR/bin/mys.mjs tick >> $APP_DIR/logs/tick.log 2>&1"
-( crontab -l 2>/dev/null | grep -v 'mys.mjs tick' || true; echo "$CRON_LINE" ) | crontab -
+RESERVE_LINE="* * * * * /usr/local/bin/node $APP_DIR/bin/mys.mjs reserve-run >> $APP_DIR/logs/reserve.log 2>&1"
+( crontab -l 2>/dev/null | grep -v 'mys.mjs tick' | grep -v 'mys.mjs reserve-run' || true; echo "$CRON_LINE"; echo "$RESERVE_LINE" ) | crontab -
 
 echo ""
 echo "✅ 安装完成"

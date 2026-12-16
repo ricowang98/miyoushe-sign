@@ -11,6 +11,10 @@
  *   mys schedule [--remove] 安装/移除 macOS 定时任务（08:00–23:00 每小时检查）
   mys forums [别名]        查看某账号每天签到哪些板块
   mys forums set [别名] <板块...>  设置每天签到的板块
+  mys reserve <别名> <周边>        预约一件周边（余额不足不能约，到点自动兑换）
+  mys reserve list              查看所有预约
+  mys reserve cancel <别名>     取消预约
+  mys reserve-run               调度器入口（每分钟调用，到点抢兑）
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -27,6 +31,7 @@ import { startServer } from '../lib/server.mjs'
 import { searchCoinEvents } from '../lib/events.mjs'
 import { exchangeNews } from '../lib/shop.mjs'
 import { FORUM_LIST, DEFAULT_SIGN_FORUMS, forumName } from '../lib/crypto.mjs'
+import { getReservation, clearReservation, listReservations, reserveGoods, runReservations } from '../lib/reserve.mjs'
 
 const argv = process.argv.slice(2)
 const cmd = argv[0]
@@ -251,6 +256,44 @@ function cmdForums() {
   log(`修改：mys forums set ${alias} 原神 大别野 崩坏3`)
 }
 
+function fmtLocal(sec) {
+  return sec ? new Date(sec * 1000).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—'
+}
+
+async function cmdReserve() {
+  if (args[0] === 'list') {
+    const list = listReservations()
+    if (!list.length) return log('没有预约')
+    for (const r of list) {
+      log(`- ${r.alias}：${r.name} | ${r.price} 币 | 补货 ${fmtLocal(r.nextTime)} | ${r.status}`)
+    }
+    return
+  }
+  if (args[0] === 'cancel') {
+    const alias = args[1]
+    if (!alias) throw new Error('用法：mys reserve cancel <别名>')
+    const r = getReservation(alias)
+    if (!r) throw new Error(`${alias} 没有预约`)
+    clearReservation(alias)
+    log(`已取消 ${alias} 的预约：${r.name}`)
+    return
+  }
+  const alias = args[0]
+  const keyword = args.slice(1).join(' ').trim()
+  if (!alias || !keyword) throw new Error('用法：mys reserve <别名> <周边名字或编号>')
+  const r = await reserveGoods(alias, keyword)
+  log(`已预约：${r.name}（${r.price} 币，补货 ${fmtLocal(r.nextTime)}）`)
+  log('到点会自动兑换；期间该账号不能再约别的。取消：mys reserve cancel ' + alias)
+}
+
+async function cmdReserveRun() {
+  const results = await runReservations()
+  if (!results.length) return log('没有待处理的预约')
+  for (const r of results) {
+    log(`${r.alias}：${r.status}${r.reason ? '（' + r.reason + '）' : ''}${r.name ? ' · ' + r.name : ''}`)
+  }
+}
+
 function cmdNote() {
   const alias = requireAlias()
   const note = args.slice(1).join(' ').trim()
@@ -354,6 +397,8 @@ async function main() {
     case 'tick': return cmdTick()
     case 'refresh': return cmdRefresh()
     case 'forums': return cmdForums()
+    case 'reserve': return cmdReserve()
+    case 'reserve-run': return cmdReserveRun()
     case 'events': return cmdEvents()
     case 'exchange': return cmdExchange()
     case 'note': return cmdNote()
